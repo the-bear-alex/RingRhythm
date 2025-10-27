@@ -233,12 +233,31 @@ def play_bell_file():
 
 
 # TTS helpers: try plyer first then pyttsx3 in background thread.
+# Global pyttsx3 engine and lock for thread-safe reuse
+_pyttsx3_engine = None
+_pyttsx3_lock = threading.Lock()
+
+def _init_pyttsx3_engine():
+    """Initialize pyttsx3 engine once and reuse it."""
+    global _pyttsx3_engine
+    if _pyttsx3_engine is None:
+        try:
+            import pyttsx3
+            _pyttsx3_engine = pyttsx3.init()
+        except Exception:
+            pass
+    return _pyttsx3_engine
+
 def _pyttsx3_speak(text):
+    """Speak text using pyttsx3 with thread-safe engine reuse."""
     try:
-        import pyttsx3
-        engine = pyttsx3.init()
-        engine.say(text)
-        engine.runAndWait()
+        with _pyttsx3_lock:
+            engine = _init_pyttsx3_engine()
+            if engine:
+                engine.say(text)
+                engine.runAndWait()
+            else:
+                print('[SPEAK]', text)
     except Exception:
         try:
             print('[SPEAK]', text)
@@ -250,7 +269,7 @@ def speak_text_nonblocking(text):
     """
     Speak text without blocking the UI:
      - Try plyer.tts.speak() first (may be non-blocking on some platforms)
-     - Otherwise use pyttsx3 in a background thread
+     - Otherwise use pyttsx3 in a background thread with a reusable engine
      - Final fallback: print
     """
     # Try plyer
@@ -552,8 +571,8 @@ class WorkoutScreen(Screen):
         self.current_move = move
 
         # Speak the move in background so UI stays responsive
-        # small scheduling via Clock ensures the label has time to render before TTS starts
-        Clock.schedule_once(lambda dt, m=move: threading.Thread(target=speak_text_nonblocking, args=(m,), daemon=True).start(), 0)
+        # Simplified: directly call speak_text_nonblocking (it already handles threading)
+        speak_text_nonblocking(move)
 
         self._move_idx += 1
 
